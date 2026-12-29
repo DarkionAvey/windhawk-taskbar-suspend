@@ -2,7 +2,7 @@
 // @id              taskbar-suspend
 // @name            Taskbar Suspend
 // @description     Adds "Suspend process" and "Resume process" to the right-click menu of apps on the Windows 11 taskbar
-// @version         0.1.2
+// @version         0.1.3
 // @author          DarkionAvey
 // @github          https://github.com/DarkionAvey
 // @include         explorer.exe
@@ -14,33 +14,27 @@
 
 // ==WindhawkModReadme==
 /*
-# Suspend apps from the Windows 11 taskbar
+# Suspend apps right from the Windows 11 taskbar
+
+![screenshot](https://raw.githubusercontent.com/DarkionAvey/windhawk-taskbar-suspend/refs/heads/main/Screenshot.png)
 
 Adds **Suspend process** to the menu you get when you right-click an app on the taskbar. A suspended app uses no processor time until you resume it: handy for a game you want to pause, or a program that keeps the fans running.
 
-- Right-click the app again and choose **Resume process** to continue where it stopped.
-- The menu always shows the app's current state, also when another program suspended it.
-- The app's window is minimized first and comes back when you resume. You can turn this off in the settings.
-- Processes that the app started are suspended with it.
-- The text appears in your Windows language.
-
 ## Good to know
 
-- A suspended app does not respond at all, and keeps its memory. Save your work first. Online games and calls will disconnect.
-- Turning the mod off, removing or updating it resumes the apps that it suspended. Updating counts too, because Windhawk turns the old version off first. If you do not want a paused game to start running again because of an update, turn this off in the settings. Apps that another program suspended always stay suspended.
-- If several windows are combined in one button, the menu acts on all of them.
-- There is no menu item for:
-  - apps that run as administrator,
-  - Microsoft Store apps, which Windows suspends by itself,
-  - File Explorer and other programs that Windows needs.
-
-## Requirements
-
-Windows 11 with its own taskbar. On the first start, Windhawk downloads symbols from Microsoft, so the item can take a moment to appear.
+* A suspended app does not respond at all, and it keeps its memory. Save your work first. Online games and calls will disconnect.
+* If several windows are combined in one button, the menu acts on all of them.
+* There is no menu item for:
+  * apps that run as administrator,
+  * Microsoft Store apps, which Windows suspends by itself,
+  * File Explorer and other programs that Windows needs.
 
 ## Credits and license
 
 The suspend logic comes from [Nyrna](https://github.com/Merrit/nyrna) by Kristen McWilliam. Both are licensed under the GPL-3.0.
+
+## Report bugs
+Report bugs in the mod's main repository [Here](https://github.com/DarkionAvey/windhawk-taskbar-suspend/issues). Describe what you did and what you saw; a screenshot or a short video helps.
 */
 // ==/WindhawkModReadme==
 
