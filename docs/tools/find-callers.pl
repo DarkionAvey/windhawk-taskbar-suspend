@@ -1,0 +1,3 @@
+# Lists the direct calls and jumps to an address of a DLL. See README.md.
+my($dll,$syms,@t)=@ARGV;open F,'<:raw',$dll;local $/;my $b=<F>;close F;my $pe=unpack'V',substr$b,60,4;my $n=unpack'v',substr$b,$pe+6,2;my $o=$pe+24+unpack'v',substr$b,$pe+20,2;my($va,$rs,$rp)=(unpack'V6',substr$b,$o+8,24)[1,2,3];my $x=substr$b,$rp,$rs;$/="\n";open S,$syms;my %s;while(<S>){/^(\w+) (.*)/ and $s{hex$1}//=$2}my @k=sort{$a<=>$b}keys%s;my %t=map{hex($_)=>1}@t;
+while($x=~/[\xe8\xe9]/g){my $p=pos($x);my $d=unpack'l<',substr($x,$p,4);last unless defined $d;my $r=$va+$p+4+$d;if($t{$r}){my $a=$va+$p-1;my($l,$h)=(0,$#k);while($l<$h){my $m=int(($l+$h+1)/2);$k[$m]<=$a?$l=$m:($h=$m-1)}printf"%x -> %x in %x %s\n",$a,$r,$k[$l],substr($s{$k[$l]},0,200)}}

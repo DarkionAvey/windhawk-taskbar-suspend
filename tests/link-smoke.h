@@ -107,7 +107,7 @@ static void TestLinkFromAppContainer(const std::wstring& fixture) { MenuProcessS
 static void TestLinkTokens(const std::wstring&) {
     using namespace LinkSmoke;
     Explorer explorer;
-    const HWND server = explorer.server.Window();
+    const HWND server = link::FindServer(GetCurrentProcessId());
     App first(L"one"), second(L"one");
     Check(!link::Query(server), "an item before any menu opened");
     explorer.server.SetTarget(first.windows);
@@ -150,8 +150,8 @@ static void TestLinkWithoutExplorer(const std::wstring&) {
     App app(L"one");
     {
         Explorer explorer;
-        closed = explorer.server.Window();
-        Check(link::FindServer(GetCurrentProcessId()) == closed, "server not found");
+        closed = link::FindServer(GetCurrentProcessId());
+        Check(closed != nullptr, "server not found");
         Check(!link::FindServer(app.pid()), "found another process's server");
         explorer.server.SetTarget(app.windows);
     }
@@ -174,11 +174,12 @@ static void TestLinkStopFinishesWork(const std::wstring&) {
         finished++;
     }), "server did not start");
     server.SetTarget(app.windows);
-    link::Run(server.Window(), link::Query(server.Window()));
+    const HWND window = link::FindServer(GetCurrentProcessId());
+    link::Run(window, link::Query(window));
     WaitForSingleObject(entered, INFINITE);
     // The menu still gets its answers while an app is being suspended.
     server.SetTarget(app.windows);
-    Check(link::Query(server.Window()).action == app::Action::Suspend, "the menu waits for running work");
+    Check(link::Query(window).action == app::Action::Suspend, "the menu waits for running work");
     std::thread stop([&] { server.Stop(); });
     SetEvent(gate);
     stop.join();

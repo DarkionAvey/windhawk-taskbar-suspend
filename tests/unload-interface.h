@@ -11,20 +11,13 @@ struct WindowsFunctions {
     void* (*getTaskItem)(void*, int);
     HWND (*getWindow)(void*);
     void* windowItemVtable;
-    void (*initialize)(void*, void*, void*);
-    void (*setSystemItems)(void*, void*);
-    void* (*closeDisplayName)(void*);
-    void* (*closeGlyph)(void*);
-    void* (*endTaskDisplayName)(void*);
-    void (*onItemClicked)(void*, void*, void*);
+    void (*contentsChanged)(void*, void*, void*);
     void (*dismissView)(void*, bool);
+    void (*updateWindowProperties)(void*);
 };
 struct ModHooks {
     HRESULT (*getJumpViewParams)(void*, void*, void*, int, bool, void**);
-    void (*initialize)(void*, void*, void*);
-    void (*setSystemItems)(void*, void*);
-    void* (*closeDisplayName)(void*);
-    void (*onItemClicked)(void*, void*, void*);
+    void (*contentsChanged)(void*, void*, void*);
 };
 struct Configuration {
     const wchar_t* hostPath;

@@ -31,8 +31,7 @@
   that it stays right when the mod is turned off and on. The mark on the windows
   of apps the mod suspended only tells unloading which apps to resume.
 - Anything that fails must leave the menu exactly as Windows built it. A click on
-  our item must never reach Windows' own handler: the item is made from "Close
-  window" and would close the app.
+  our item must never reach Windows' own handler, which could close the app.
 - Every hook holds a `lifetime::Call`, and unloading waits for them before the
   DLL goes. Do not add a hook, thread, window or callback without its teardown.
 - Suspend logic follows Nyrna. Keep the origin comment on each ported function,

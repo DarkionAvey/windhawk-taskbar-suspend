@@ -12,11 +12,32 @@ work thread: suspend/resume    <--------- Run (token + action) on click
 
 ## The item
 
-The item types cannot be created from outside, so the menu's own code builds the
-list twice. "Close window" of the first list becomes our item, and the first list
-is never shown. While the item lives, the text and icon functions answer for it,
-and its click never reaches Windows (it would close the window). Any failure
-leaves the menu as Windows built it.
+The item is a button of the mod's own above "End task", or else above "Close
+window", found by the automation IDs `EndTask` and `Close`. The row below it gets a
+wider top margin, and the button lies over that gap. The button is in a canvas in
+the footer of the list, or in the header when another mod uses the footer, so it
+is never inside a row whose command a click could run. When the item goes, the
+row gets its own margin back. Windows can give a row to another command while the
+menu is open; the mod then moves the gap. If anything fails, the item goes.
+
+Windows sizes the menu once, when it fills the list. The rows get their layout
+later, so the mod opens the gap then and has Windows size the menu again.
+
+Windows freezes ShellExperienceHost.exe while none of its windows is open. A mod
+that is turned on then starts only when the next menu wakes the process, and that
+menu can be filled before the hooks are there. After its start the mod therefore
+looks for an open menu page and adds the item there.
+
+XAML may only be used on its own thread. Each item keeps the window of its
+thread, so that unloading can always reach it: an item left behind would call
+unloaded code. `EnumWindows` and `EnumThreadWindows` leave out the windows of
+ShellExperienceHost.exe; `FindWindowEx` finds them.
+
+Windows focuses the list when a menu opens. The item passes that focus on to the
+first row that can take it, or Enter would suspend the app.
+
+The list's arrow keys only know its own rows, so the mod handles Up and Down in
+the list's `PreviewKeyDown` where the move passes the item. Windows does the rest.
 
 ## The link
 
@@ -39,8 +60,21 @@ Explorer restart, and when another program suspends or resumes the app.
 | BeforeUninit | Stop taking clicks, finish taken ones, join both threads | Add no new items, remove existing ones on their own thread |
 | Uninit | Wait for running hooks, release the DLL | same |
 
+XAML can call or release a handler after it was taken off. Unloading therefore
+also waits until XAML has released every handler of the mod. It waits
+for a hung menu thread too, without a limit: freeing the DLL earlier would leave the
+menu with handlers whose code is gone, and keeping it would leave a copy behind at
+every update. The menu's thread never waits for the unloading. An item that could
+not be reached goes when Windows fills its menu again, as the hooks still work. Each
+part of an item is removed on its own; what fails stays listed for the next try.
+
+The menu gets its new size through the thread's dispatcher, not while the thread
+handles the message from the unloading thread: COM refuses calls to other apartments
+there, and Windows then keeps the old size without an error.
+
 Unloading resumes the apps that the mod suspended, since the menu to do it from
-goes away. They are found by a window property that the mod sets on their windows
+goes away. Only the Explorer process with the taskbar does it, so that no app is
+resumed twice. They are found by a window property that the mod sets on their windows
 when it suspends them. Windows keeps it, so it also works after Explorer
 restarted, and it goes away with the app. Only apps that are still suspended are
 resumed. Apps that another program suspended have no mark and stay suspended.

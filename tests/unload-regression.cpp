@@ -3,15 +3,13 @@
 // Wh_ModUninit, FreeLibrary.
 #include <windows.h>
 #include <tlhelp32.h>
-#undef GetCurrentTime
-#include <winrt/Windows.Foundation.h>
-#include <winrt/Windows.UI.Xaml.Controls.h>
 #include <algorithm>
 #include <cstdio>
 #include <functional>
+#include <optional>
 #include <thread>
 #include "app-fixture.h"
-#include "menu-list.h"
+#include "menu-page.h"
 #include "unload-interface.h"
 
 using AppFixture::App;
@@ -28,58 +26,19 @@ struct Item {
     void* vtable = &g_windowItem;
     HWND hwnd;
 };
-struct Model {};
-static std::wstring Take(void* text) {
-    winrt::hstring owned;
-    winrt::attach_abi(owned, text);
-    return std::wstring(owned);
-}
-static void* Text(const wchar_t* text) { return winrt::detach_abi(winrt::hstring(text)); }
-static void* CloseName(void*) { return Text(L"close"); }
-struct View : winrt::implements<View, winrt::Windows::Foundation::IInspectable> {
-    View() { Name(); }
-    std::wstring Name() { return Take(g_hooks.closeDisplayName ? g_hooks.closeDisplayName(&model) : CloseName(&model)); }
-    Model model;
-};
-struct Click : winrt::implements<Click, winrt::Windows::UI::Xaml::Controls::IItemClickEventArgs> {
-    explicit Click(MenuSmoke::IInspectable item) : item(std::move(item)) {}
-    MenuSmoke::IInspectable ClickedItem() const { return item; }
-    MenuSmoke::IInspectable item;
-};
-struct Menu {
-    MenuSmoke::IBindableVector items{nullptr};
-    unsigned closed = 0;
-    std::vector<std::wstring> Names() const {
-        std::vector<std::wstring> names;
-        for (uint32_t i = 0; i < items.Size(); i++) names.push_back(winrt::get_self<View>(items.GetAt(i))->Name());
-        return names;
-    }
-};
-static void SetSystemItems(void* menu, void* items) {
-    MenuSmoke::IInspectable list{nullptr};
-    winrt::copy_from_abi(list, items);
-    static_cast<Menu*>(menu)->items = list.as<MenuSmoke::IBindableVector>();
-}
-static void Initialize(void* menu, void*, void*) {
-    const MenuSmoke::IInspectable list = winrt::make<MenuSmoke::List>();
-    list.as<MenuSmoke::IBindableVector>().Append(winrt::make<View>());
-    (g_hooks.setSystemItems ? g_hooks.setSystemItems : SetSystemItems)(menu, winrt::get_abi(list));
-}
 static const WindowsFunctions kFunctions{
     [](void*, void*, void*, int, bool, void**) -> HRESULT { g_insideWindows(); return S_OK; },
     [](void*) { return 0; },
     [](void*, int) -> void* { return nullptr; },
     [](void* item) { return static_cast<Item*>(item)->hwnd; },
     &g_windowItem,
-    Initialize,
-    SetSystemItems,
-    CloseName,
-    [](void*) { return Text(L"X"); },
-    CloseName,
-    [](void* menu, void*, void*) { g_insideWindows(); static_cast<Menu*>(menu)->closed++; },
-    [](void*, bool) {},
+    [](void* frame, void*, void*) { g_insideWindows(); if (frame) MenuPage::Page::Of(frame).Fill(); },
+    [](void* frame, bool) { MenuPage::Page::Of(frame).dismissed++; g_insideWindows(); },
+    [](void* frame) { MenuPage::Page::Of(frame).Measure(); },
 };
-static void OpenMenu(Menu& menu) { (g_hooks.initialize ? g_hooks.initialize : Initialize)(&menu, nullptr, nullptr); }
+static void OpenMenu(MenuPage::Page& menu) {
+    (g_hooks.contentsChanged ? g_hooks.contentsChanged : kFunctions.contentsChanged)(menu.Frame(), nullptr, nullptr);
+}
 }  // namespace Windows
 
 enum class In { Explorer, Menu };
@@ -336,46 +295,118 @@ static void WaitsInExplorer() {
 }
 static void WaitsInMenu() {
     Mod mod(In::Menu);
-    Windows::Menu menu;
-    WaitsForRunningHooks([&] {
+    WaitsForRunningHooks([] {
         winrt::init_apartment(winrt::apartment_type::single_threaded);
-        const auto args = winrt::make<Windows::Click>(nullptr);
-        g_hooks.onItemClicked(&menu, nullptr, winrt::get_abi(args));
+        g_hooks.contentsChanged(nullptr, nullptr, nullptr);
     });
-    Check(menu.closed == 1, "the click was lost");
     mod.initialized = FALSE;
     mod.Unhook();
     mod.Free();
 }
 
-// An open menu keeps living after the mod in ShellExperienceHost is gone..
-static void OpenMenuOutlivesMod() {
-    App app(L"one");
-    WNDCLASSW windowClass{};
-    windowClass.lpfnWndProc = DefWindowProcW;
-    windowClass.lpszClassName = L"Shell_TrayWnd";
-    windowClass.hInstance = GetModuleHandleW(nullptr);
-    RegisterClassW(&windowClass);
-    HWND taskbar = CreateWindowExW(0, L"Shell_TrayWnd", nullptr, WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, windowClass.hInstance, nullptr);
-    // A stand-in for Explorer's answer, so that only one copy of the mod runs.
+// The taskbar and a stand-in for Explorer's answer, so that only one copy of the
+// mod runs.
+struct OfferingExplorer {
+    HWND taskbar, server;
     WNDCLASSW serverClass{};
-    serverClass.hInstance = windowClass.hInstance;
-    serverClass.lpszClassName = L"WindhawkTaskbarSuspend";
-    serverClass.lpfnWndProc = [](HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) -> LRESULT {
-        return message == RegisterWindowMessageW(L"WindhawkTaskbarSuspend.Query") ? (5 << 2 | 1) : DefWindowProcW(hwnd, message, wParam, lParam);
+    OfferingExplorer() {
+        WNDCLASSW windowClass{};
+        windowClass.lpfnWndProc = DefWindowProcW;
+        windowClass.lpszClassName = L"Shell_TrayWnd";
+        windowClass.hInstance = GetModuleHandleW(nullptr);
+        RegisterClassW(&windowClass);
+        taskbar = CreateWindowExW(0, L"Shell_TrayWnd", nullptr, WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, windowClass.hInstance, nullptr);
+        serverClass.hInstance = windowClass.hInstance;
+        serverClass.lpszClassName = L"WindhawkTaskbarSuspend";
+        serverClass.lpfnWndProc = [](HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) -> LRESULT {
+            return message == RegisterWindowMessageW(L"WindhawkTaskbarSuspend.Query") ? (5 << 2 | 1) : DefWindowProcW(hwnd, message, wParam, lParam);
+        };
+        RegisterClassW(&serverClass);
+        server = CreateWindowExW(0, serverClass.lpszClassName, nullptr, 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, serverClass.hInstance, nullptr);
+    }
+    ~OfferingExplorer() {
+        DestroyWindow(server);
+        DestroyWindow(taskbar);
+        UnregisterClassW(serverClass.lpszClassName, serverClass.hInstance);
+    }
+    OfferingExplorer(const OfferingExplorer&) = delete;
+};
+
+// Closing the menu runs messages, and with them the unloading, while XAML is
+// still calling the item's handler.
+static void UnloadInsideClick() {
+    OfferingExplorer explorer;
+    MenuPage::Page menu;
+    Mod mod(In::Menu);
+    Windows::OpenMenu(menu);
+    menu.Settle();
+    static HANDLE unload;
+    static bool removed, waited;
+    g_insideWindows = [&] {
+        unload = CreateThread(nullptr, 0, [](void* mod) -> DWORD { static_cast<Mod*>(mod)->Before(); return 0; }, &mod, 0, nullptr);
+        MenuPage::PumpUntil([&] { return !menu.Item(); }, "the item was not removed");
+        removed = true;
+        waited = WaitForSingleObject(unload, 300) == WAIT_TIMEOUT;
     };
-    RegisterClassW(&serverClass);
-    HWND server = CreateWindowExW(0, serverClass.lpszClassName, nullptr, 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, serverClass.hInstance, nullptr);
-    Windows::Menu menu, after;
+    menu.Press();
+    g_insideWindows = [] {};
+    while (MsgWaitForMultipleObjects(1, &unload, FALSE, INFINITE, QS_ALLINPUT) != WAIT_OBJECT_0) MenuPage::Pump();
+    CloseHandle(unload);
+    Check(removed && waited, "the mod unloads while XAML is still calling its handler");
+    mod.Unhook();
+    mod.Uninit();
+    mod.initialized = FALSE;
+    mod.Free();
+}
+
+// Windows' list refuses a part of the removal. The mod must still go completely.
+static void UnloadAfterFailedRemoval() {
+    OfferingExplorer explorer;
+    MenuPage::Page menu;
+    Mod mod(In::Menu);
+    Windows::OpenMenu(menu);
+    menu.Settle();
+    const auto footer = MenuPage::controls::ListViewBase::FooterProperty();
+    bool failed = false;
+    const auto token = menu.list.RegisterPropertyChangedCallback(footer, [&](const auto&, const auto&) {
+        failed = true;
+        throw winrt::hresult_error(E_FAIL);
+    });
+    HANDLE unload = CreateThread(nullptr, 0, [](void* mod) -> DWORD { static_cast<Mod*>(mod)->Before(); return 0; }, &mod, 0, nullptr);
+    MenuPage::PumpUntil([&] { return WaitForSingleObject(unload, 0) == WAIT_OBJECT_0; }, "unloading does not finish");
+    CloseHandle(unload);
+    menu.list.UnregisterPropertyChangedCallback(footer, token);
+    Check(failed, "the removal did not fail");
+    mod.Unhook();
+    mod.Uninit();
+    mod.initialized = FALSE;
+    mod.Free();  // Checks that the DLL is gone.
+    menu.root.InvalidateMeasure();
+    Windows::OpenMenu(menu);
+    menu.Settle();
+}
+
+// An open menu keeps living after the mod in ShellExperienceHost is gone.
+static void OpenMenuOutlivesMod() {
+    OfferingExplorer explorer;
+    std::optional<MenuPage::Page> page(std::in_place);
+    MenuPage::Page& menu = *page;
+    menu.Fill();
+    menu.Settle();
+    menu.Measure();
+    const float height = menu.height;
+    const winrt::weak_ref<MenuPage::xaml::FrameworkElement> root = menu.root;
+    winrt::weak_ref<MenuPage::controls::Button> button;
     {
         Mod mod(In::Menu);
         Check(mod.initialized, "the mod did not start");
         Windows::OpenMenu(menu);
-        Check(menu.items.Size() == 2 && menu.Names()[0] != L"close" && menu.Names()[1] == L"close", "no item in the menu");
+        menu.Settle();
+        Check(menu.Item() && menu.height > height, "no item in the menu");
+        button = menu.Item();
         HANDLE unload = CreateThread(nullptr, 0, [](void* mod) -> DWORD { static_cast<Mod*>(mod)->Before(); return 0; }, &mod, 0, nullptr);
         while (MsgWaitForMultipleObjects(1, &unload, FALSE, INFINITE, QS_ALLINPUT) != WAIT_OBJECT_0) {
-            MSG message;
-            while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
+            MenuPage::Pump();
         }
         CloseHandle(unload);
         mod.Unhook();
@@ -383,13 +414,22 @@ static void OpenMenuOutlivesMod() {
         mod.initialized = FALSE;
         mod.Free();
     }
-    Check(menu.items.Size() == 1 && menu.Names()[0] == L"close", "the open menu kept the item, which would now close the window");
-    Windows::OpenMenu(after);
-    Check(after.items.Size() == 1, "menu after the mod");
-    menu.items = nullptr;  // Released after the DLL.
-    DestroyWindow(server);
-    DestroyWindow(taskbar);
-    UnregisterClassW(serverClass.lpszClassName, serverClass.hInstance);
+    Check(!menu.list.Header() && !menu.list.Footer() && menu.Rows() == menu.rows, "the open menu kept the item");
+    Check(menu.height == height, "turning the mod off left empty space in the open menu");
+    for (uint32_t i = 0; i < menu.rows.size(); i++) {
+        const auto margin = MenuPage::xaml::FrameworkElement::MarginProperty();
+        const auto row = menu.list.ContainerFromIndex(i);
+        Check(row.ReadLocalValue(margin) == MenuPage::xaml::DependencyProperty::UnsetValue(), "a row kept the margin of the mod");
+    }
+    MenuPage::PumpUntil([&] { return !button.get(); }, "the item is still alive after the mod");
+    // Layout, a refill and closing run nothing of the mod, whose code is gone.
+    menu.root.InvalidateMeasure();
+    menu.Settle();
+    Windows::OpenMenu(menu);
+    menu.Settle();
+    Check(!menu.Item(), "menu after the mod");
+    page.reset();
+    MenuPage::PumpUntil([&] { return !root.get(); }, "the mod left a reference to the menu");
 }
 
 // Unknown Windows version: Windhawk frees the DLL without Wh_ModUninit.
@@ -443,6 +483,13 @@ int wmain(int argc, wchar_t** argv) {
     if (argc != 3 || wcscmp(argv[1], L"--on-private-desktop")) return 2;
     g_modPath = argv[2];
     winrt::init_apartment(winrt::apartment_type::single_threaded);
+    // The mod resumes apps only in the process with the taskbar.
+    WNDCLASSW taskbarClass{};
+    taskbarClass.lpfnWndProc = DefWindowProcW;
+    taskbarClass.lpszClassName = L"Shell_TrayWnd";
+    taskbarClass.hInstance = GetModuleHandleW(nullptr);
+    RegisterClassW(&taskbarClass);
+    if (!CreateWindowExW(0, L"Shell_TrayWnd", nullptr, WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, taskbarClass.hInstance, nullptr)) return 3;
     const struct {
         const char* name;
         void (*run)();
@@ -456,6 +503,8 @@ int wmain(int argc, wchar_t** argv) {
                  {"stale menu after reload", StaleMenuAfterReload},
                  {"unload waits for hooks in Explorer", WaitsInExplorer},
                  {"unload waits for hooks in the menu", WaitsInMenu},
+                 {"unload inside a click", UnloadInsideClick},
+                 {"unload after a failed removal", UnloadAfterFailedRemoval},
                  {"open menu outlives the mod", OpenMenuOutlivesMod},
                  {"repeated toggles", RepeatedToggles}};
     for (const auto& test : tests) {

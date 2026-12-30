@@ -49,7 +49,8 @@ static void TestTaskbarToMenu(const std::wstring&) {
     TaskbarSmoke::Install();
     Taskbar window;
     HANDLE done = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    Check(taskbar::g_server.Start([done](const app::Plan& plan) {
+    taskbar::g_server.emplace();
+    Check(taskbar::g_server->Start([done](const app::Plan& plan) {
         app::Run(plan);
         SetEvent(done);
     }), "server did not start");
@@ -63,12 +64,13 @@ static void TestTaskbarToMenu(const std::wstring&) {
         Check(taskbar::GetJumpViewParams_Hook(nullptr, &group, &item, 7, true, &params) == S_FALSE && params, "Windows' result changed");
         Menu menu;
         menu.Open();
-        Check(menu.Names()[2] == (suspend ? SuspendText() : ResumeText()), "wrong text");
-        menu.ClickAt(2);
+        Check(menu.Text() == (suspend ? SuspendText() : ResumeText()), "wrong text");
+        menu.Settle();
+        menu.Press();
         Check(WaitForSingleObject(done, 60000) == WAIT_OBJECT_0, "the click did nothing");
         Check((suspend ? Frozen(app.pid()) : Running(app.pid())) && Running(other.pid()), "wrong app or state");
     }
-    taskbar::g_server.Stop();
+    taskbar::g_server->Stop();
     CloseHandle(done);
 }
 
@@ -76,6 +78,7 @@ static void TestTaskbarToMenu(const std::wstring&) {
 // the mod's own, as after a restart of Explorer.
 static void TestResumeOwnApps(const std::wstring&) {
     using namespace ProcessSmoke;
+    MenuSmoke::Taskbar taskbar;  // Only its process resumes apps.
     App own(L"tree:" + Self()), two(L"two-threads"), foreign(L"one"), resumed(L"one"), running(L"one"), locked(L"locked");
     const auto marked = [](const App& app) {
         for (HWND hwnd : app.windows) if (GetPropW(hwnd, app::kSuspendedByMod)) return true;

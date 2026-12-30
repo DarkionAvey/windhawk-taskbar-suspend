@@ -13,6 +13,7 @@ User documentation is the root [README.md](../README.md); release notes are in
   [suspending during thread creation](probes/suspend-during-thread-creation.md),
   [Windhawk](probes/windhawk-platform-facts.md)
 - **testing/**: [test catalog](testing/test-catalog.md), [flaky tests](testing/flaky-tests.md)
+- **tools/**: [reading Windows' own code](tools/README.md)
 - **todo/**: [open work](todo/TODO.md)
 
 Name a document by its content, not by the mod version.

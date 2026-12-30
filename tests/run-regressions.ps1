@@ -120,6 +120,10 @@ try {
         Copy-Item -LiteralPath (Join-Path $compilerDirectory 'x86_64-w64-mingw32\bin\libc++.dll') -Destination (Join-Path $outputDirectory 'libc++.whl')
         Copy-Item -LiteralPath (Join-Path $compilerDirectory 'x86_64-w64-mingw32\bin\libunwind.dll') -Destination (Join-Path $outputDirectory 'libunwind.whl')
     }
+    # XAML in a desktop program needs a manifest that names a Windows 10 version.
+    foreach ($program in @($executable, (Join-Path $outputDirectory 'unload-regression.exe'))) {
+        Copy-Item -LiteralPath (Join-Path $testDirectory 'xaml.manifest') -Destination ($program + '.manifest')
+    }
     $executables = @($executable)
     if ($compilePipeline) {
         $compileTasks += [pscustomobject]@{Name='compile-pipeline'; FilePath=$compiler; Serial=$false
@@ -145,7 +149,7 @@ try {
     $callbackStacks = foreach ($stackReport in $stackReports) {
         foreach ($stackLine in [IO.File]::ReadLines($stackReport.FullName)) {
             $parts = $stackLine -split "`t"
-            if ($parts.Count -ge 3 -and $parts[0] -match '_Hook|WindowProc|CleanupHook|OnMinimize') {
+            if ($parts.Count -ge 3 -and $parts[0] -match '_Hook|WindowProc|TaskHook|OnMinimize') {
                 [pscustomobject]@{ Function=$parts[0]; Bytes=[int]$parts[1] }
             }
         }

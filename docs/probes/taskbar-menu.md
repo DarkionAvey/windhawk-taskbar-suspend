@@ -24,6 +24,24 @@ Read from the binaries and public symbols of build 26300 (December 2026).
 - A click goes to `TaskbarJumpListFrame::OnSystemItemListItemClicked`, then
   `ActivateAsync`, then `DismissView(true)` for the window commands.
 
+## How it gets its size
+
+- `OnJumpListContentsChanged` fills the list, moves the focus into it, and queues
+  `UpdateWindowProperties`, the only place that sizes the window. That calls
+  `MeasureDesiredSize` once: the height is the whole page's desired height. Content
+  that comes later gets no room until `UpdateWindowProperties` runs again.
+- `UpdateWindowProperties` catches and logs its own errors. Called while the thread
+  handled a message sent by another thread, it left the window at its old height
+  (live test on build 26300: 340 before and after, list 290 to 232). Queued on the
+  thread's dispatcher, it gave 282. The top edge stays, so the menu ends higher up.
+- The page is reused. The list is `SystemItemList`; its header is free. A header
+  set before the list is filled was measured and shown correctly in a live test.
+- `TaskbarJumpListFrame::OnKeyDown` looks for `ListView` children when the arrow
+  keys are used, so do not add another list to the menu.
+
+- Windows freezes ShellExperienceHost.exe while none of its windows is open: all
+  threads were suspended. A mod turned on meanwhile started only with the next menu.
+
 ## Which button
 
 - In Explorer, `taskbar.dll!CTaskListWnd::_GetJumpViewParams` runs just before

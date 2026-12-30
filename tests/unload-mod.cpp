@@ -30,13 +30,10 @@ static bool WindhawkUtils::TestHookSymbols(HMODULE module, const SYMBOL_HOOK*, s
     taskbar::GetTaskItem = windows.getTaskItem;
     taskbar::GetWindow = windows.getWindow;
     taskbar::g_windowTaskItemVtable = windows.windowItemVtable;
-    menu::Initialize_Original = windows.initialize;
-    menu::SetSystemItems_Original = windows.setSystemItems;
-    menu::CloseDisplayName_Original = windows.closeDisplayName;
-    menu::CloseGlyph_Original = windows.closeGlyph;
-    menu::EndTaskDisplayName_Original = windows.endTaskDisplayName;
-    menu::OnItemClicked_Original = windows.onItemClicked;
+    menu::OnContentsChanged_Original = windows.contentsChanged;
     menu::DismissView_Original = windows.dismissView;
+    menu::UpdateWindowProperties = windows.updateWindowProperties;
+    menu::g_frameInterface = winrt::guid_of<winrt::Windows::UI::Xaml::Controls::IUserControl>();
     return true;
 }
 
@@ -44,12 +41,12 @@ extern "C" {
 __declspec(dllexport) BOOL Init(const Configuration* configuration) {
     g_configuration = *configuration;
     const BOOL initialized = Wh_ModInit();
+    if (initialized) Wh_ModAfterInit();
     return initialized;
 }
 __declspec(dllexport) void Before() { Wh_ModBeforeUninit(); }
 __declspec(dllexport) void Uninit() { Wh_ModUninit(); }
 __declspec(dllexport) void Hooks(ModHooks* hooks) {
-    *hooks = {taskbar::GetJumpViewParams_Hook, menu::Initialize_Hook, menu::SetSystemItems_Hook, menu::CloseDisplayName_Hook,
-              menu::OnItemClicked_Hook};
+    *hooks = {taskbar::GetJumpViewParams_Hook, menu::OnContentsChanged_Hook};
 }
 }
